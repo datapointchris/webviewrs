@@ -119,7 +119,9 @@ struct PathsArgs {
 
 /// Accept a URL that opens with a scheme and a colon, as RFC 3986 spells one: a letter, then
 /// letters, digits, `+`, `-` or `.`. A bare word such as `help`, or a file path, would otherwise
-/// name a profile and create its directory before the webview fails to load it.
+/// name a profile and create its directory before the webview fails to load it. The hint sits on
+/// a `tip:` line of its own, as clap prints its tips, because clap puts the refused value before
+/// the message and the two would run past an 80-column terminal on one line.
 fn parse_url(value: &str) -> Result<String, String> {
     let scheme = value.split_once(':').map_or("", |(scheme, _)| scheme);
     let mut chars = scheme.chars();
@@ -127,7 +129,7 @@ fn parse_url(value: &str) -> Result<String, String> {
     if starts_with_letter && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')) {
         Ok(value.to_owned())
     } else {
-        Err("not a URL; pass one with a scheme, such as https://example.com, or file:///path for a file".to_owned())
+        Err("not a URL\n\n  tip: add a scheme, such as https://example.com or file:///path".to_owned())
     }
 }
 
