@@ -193,9 +193,19 @@ fn profiles_dir() -> Option<PathBuf> {
     dirs::data_dir().map(|dir| dir.join(APP_DIR_NAME))
 }
 
-/// Print a failure on stderr, under the program's name, and exit 1.
-fn exit_with_error(message: &str) -> ! {
+/// Print a failure on stderr under the program's name, then each next step on a `tip:` line of its
+/// own, as clap prints its tips. A failure and its next step on one line would run past an
+/// 80-column terminal.
+fn print_error(message: &str, tips: &[&str]) {
     eprintln!("webviewrs: {message}");
+    for tip in tips {
+        eprintln!("  tip: {tip}");
+    }
+}
+
+/// Print a failure and its next steps, as `print_error` does, and exit 1.
+fn exit_with_error(message: &str, tips: &[&str]) -> ! {
+    print_error(message, tips);
     std::process::exit(1);
 }
 
@@ -206,13 +216,17 @@ fn locate_profile(app_name: &str, name_source: &str) -> (PathBuf, PathBuf) {
     // An empty directory name would make this profile the directory that holds every profile.
     let dir_name = profile_dir_name(app_name);
     if dir_name.is_empty() {
-        eprintln!(
-            "webviewrs: the app name {app_name:?}, from {name_source}, has no letter, digit or hyphen to name a profile after; pass -n with one"
+        print_error(
+            &format!("the app name {app_name:?}, from {name_source}, has no usable character"),
+            &["pass -n with a letter, digit or hyphen to name the profile"],
         );
         std::process::exit(2);
     }
     let Some(profiles) = profiles_dir() else {
-        exit_with_error("cannot find a data directory to keep profiles in; set XDG_DATA_HOME or HOME and launch again");
+        exit_with_error(
+            "cannot find a data directory to keep profiles in",
+            &["set XDG_DATA_HOME or HOME and launch again"],
+        );
     };
     let data_dir = profiles.join(dir_name);
     (profiles, data_dir)
@@ -317,10 +331,10 @@ fn main() {
     let (profiles, data_dir) = locate_profile(&app_name, name_source);
 
     if let Err(err) = create_profile_dir(&data_dir) {
-        exit_with_error(&format!(
-            "cannot create the profile directory {}: {err}; make its parent writable, or set XDG_DATA_HOME to a writable directory",
-            data_dir.display()
-        ));
+        exit_with_error(
+            &format!("cannot create the profile directory {}: {err}", data_dir.display()),
+            &["make its parent writable, or set XDG_DATA_HOME to a writable directory"],
+        );
     }
 
     let socket_path = get_socket_path(&profiles, &data_dir);
@@ -350,9 +364,10 @@ fn main() {
     #[cfg(gtk)]
     {
         if let Err(err) = gtk::init() {
-            exit_with_error(&format!(
-                "cannot start GTK: {err}; it needs a display, so launch from a graphical session where DISPLAY or WAYLAND_DISPLAY is set"
-            ));
+            exit_with_error(
+                &format!("cannot start GTK: {err}"),
+                &["launch from a graphical session where DISPLAY or WAYLAND_DISPLAY is set"],
+            );
         }
 
         // Set dark mode preference if requested
@@ -380,9 +395,10 @@ fn main() {
         .with_inner_size(tao::dpi::LogicalSize::new(args.width, args.height))
         .build(&event_loop)
         .unwrap_or_else(|err| {
-            exit_with_error(&format!(
-                "cannot create the window: {err}; launch from a graphical session where DISPLAY or WAYLAND_DISPLAY is set"
-            ))
+            exit_with_error(
+                &format!("cannot create the window: {err}"),
+                &["launch from a graphical session where DISPLAY or WAYLAND_DISPLAY is set"],
+            )
         });
 
     let mut builder = WebViewBuilder::new_with_web_context(&mut web_context)
@@ -429,9 +445,13 @@ fn main() {
     };
 
     let _webview = webview.unwrap_or_else(|err| {
-        exit_with_error(&format!(
-            "cannot build the webview: {err}; it needs WebKitGTK 4.1, installed with `sudo pacman -S webkit2gtk-4.1` on Arch or `sudo apt-get install libwebkit2gtk-4.1-0` on Debian and Ubuntu"
-        ))
+        exit_with_error(
+            &format!("cannot build the webview: {err}"),
+            &[
+                "on Arch, install WebKitGTK 4.1 with `sudo pacman -S webkit2gtk-4.1`",
+                "on Debian and Ubuntu, `sudo apt-get install libwebkit2gtk-4.1-0`",
+            ],
+        )
     });
 
     let close_on_blur = args.close_on_blur;
