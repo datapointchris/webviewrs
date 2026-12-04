@@ -76,7 +76,7 @@ struct Args {
     #[arg(short, long)]
     name: Option<String>,
 
-    /// Force dark mode
+    /// Ask for a dark theme; a page keeps any colors it sets itself
     #[arg(short, long)]
     dark: bool,
 
@@ -413,7 +413,7 @@ fn main() {
             }
         });
 
-    // Force dark mode if requested
+    // Ask the page for a dark color scheme if requested
     if args.dark {
         builder = builder.with_initialization_script(
             r#"
@@ -427,7 +427,7 @@ fn main() {
                 meta.content = 'dark';
                 document.head.appendChild(meta);
             }
-            // Force dark mode on html element
+            // Mark the root element's color-scheme dark as well
             document.documentElement.style.colorScheme = 'dark';
             "#,
         );
