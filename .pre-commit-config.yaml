@@ -1,4 +1,4 @@
-# forge-toolchain: 61
+# forge-toolchain: 62
 fail_fast: true
 default_stages: [pre-commit]
 repos:
@@ -48,8 +48,8 @@ repos:
     hooks:
       # --unsafe parses instead of safe_load'ing. Every mkdocs-material repo
       # carries `!!python/name:material.extensions.emoji.twemoji`, which
-      # safe_load can never construct — a repo carrying that tag fails this hook without it.
-      # The alternative is excluding mkdocs.yml, which checks strictly less.
+      # safe_load can never construct, so without --unsafe this hook fails every
+      # such repo. Excluding mkdocs.yml instead would check strictly less.
       - id: check-yaml
         args: [--unsafe]
       - id: check-toml

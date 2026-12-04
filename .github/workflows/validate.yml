@@ -1,4 +1,4 @@
-# forge-toolchain: 61
+# forge-toolchain: 62
 name: CI
 
 on:
@@ -82,13 +82,13 @@ jobs:
             librsvg2-dev
 
       # generated:hooks
-      # Every hook in the repo's committed pre-commit config. A push from a
-      # checkout that never ran `pre-commit
-      # install`, or a merge in the web UI, passes every hook by not running it,
-      # and this is the gate that catches both. CI runs the hooks themselves
-      # rather than copies of their checks, because a copy is a second spelling
-      # of the check that drifts from the first. refcheck runs only at commit,
-      # because it tests `~` paths against a box, and a runner installs nothing.
+      # The standard hooks in the repo's committed pre-commit config. A push from
+      # a checkout that never ran `pre-commit install`, or a merge in the web UI,
+      # passes every hook by not running it, and this is the gate that catches
+      # both. CI runs the hooks themselves rather than copies of their checks,
+      # because a copy is a second spelling of the check that drifts from the
+      # first. refcheck is left out: it tests `~` paths, and a runner's home holds
+      # none of the repos a desk installs there.
       - name: Install uv
         uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
         with:
