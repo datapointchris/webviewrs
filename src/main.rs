@@ -122,15 +122,42 @@ struct PathsArgs {
 /// name a profile and create its directory before the webview fails to load it. The hint sits on
 /// a `tip:` line of its own, as clap prints its tips, because clap puts the refused value before
 /// the message and the two would run past an 80-column terminal on one line.
+///
+/// A URL and a subcommand share the first word, so clap hands a mistyped subcommand such as `pths`
+/// to this parser rather than suggesting the subcommand itself. A value near a subcommand's name
+/// gets a tip naming that subcommand first, then the scheme tip, since it may still be a host
+/// typed without its scheme.
 fn parse_url(value: &str) -> Result<String, String> {
+    const SCHEME_TIP: &str = "tip: add a scheme, such as https://example.com or file:///path";
     let scheme = value.split_once(':').map_or("", |(scheme, _)| scheme);
     let mut chars = scheme.chars();
     let starts_with_letter = chars.next().is_some_and(|c| c.is_ascii_alphabetic());
     if starts_with_letter && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')) {
         Ok(value.to_owned())
+    } else if let Some(subcommand) = similar_subcommand(value) {
+        Err(format!(
+            "not a URL\n\n  tip: a similar subcommand exists: 'webviewrs {subcommand}'\n  {SCHEME_TIP}"
+        ))
     } else {
-        Err("not a URL\n\n  tip: add a scheme, such as https://example.com or file:///path".to_owned())
+        Err(format!("not a URL\n\n  {SCHEME_TIP}"))
     }
+}
+
+/// The subcommand whose name a refused URL most nearly spells, scored as clap scores its own
+/// suggestions: Jaro similarity above 0.7. The names come from the assembled command tree, so a
+/// renamed or added subcommand is suggested without a list to keep in step. A value with a colon
+/// carries a scheme, so it is never read as a subcommand.
+fn similar_subcommand(value: &str) -> Option<String> {
+    use clap::CommandFactory;
+    if value.contains(':') {
+        return None;
+    }
+    Args::command()
+        .get_subcommands()
+        .map(|cmd| (strsim::jaro(value, cmd.get_name()), cmd.get_name().to_owned()))
+        .filter(|(score, _)| *score > 0.7)
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, name)| name)
 }
 
 /// The app name a profile is kept under: `-n`, else `-t`, else the URL. The second value names
@@ -525,6 +552,10 @@ mod tests {
         }
         assert!(Args::try_parse_from(["webviewrs", "help"]).is_err());
         assert!(Args::try_parse_from(["webviewrs", "./page.html"]).is_err());
+
+        // A mistyped subcommand reaches the URL parser, which names the subcommand it was near.
+        assert_eq!(similar_subcommand("pths").as_deref(), Some("paths"));
+        assert_eq!(similar_subcommand("help"), None);
     }
 
     #[test]

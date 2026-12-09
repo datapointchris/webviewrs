@@ -2313,6 +2313,7 @@ dependencies = [
  "dirs 6.0.0",
  "gtk",
  "open",
+ "strsim",
  "tao",
  "toml",
  "wry",
