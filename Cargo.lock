@@ -2306,7 +2306,7 @@ dependencies = [
 
 [[package]]
 name = "webviewrs"
-version = "1.3.3"
+version = "1.3.4"
 dependencies = [
  "cfg-expr",
  "clap",
