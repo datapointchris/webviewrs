@@ -417,16 +417,14 @@ fn main() {
         start_instance_listener(listener, proxy);
     }
 
+    // This failure and the webview's below print the toolkit's error with no tip. On GTK the
+    // display already opened in gtk::init, and a missing WebKitGTK stops the binary at load,
+    // before main runs. So neither failure can be a missing display or library.
     let window = WindowBuilder::new()
         .with_title(&title)
         .with_inner_size(tao::dpi::LogicalSize::new(args.width, args.height))
         .build(&event_loop)
-        .unwrap_or_else(|err| {
-            exit_with_error(
-                &format!("cannot create the window: {err}"),
-                &["launch from a graphical session where DISPLAY or WAYLAND_DISPLAY is set"],
-            )
-        });
+        .unwrap_or_else(|err| exit_with_error(&format!("cannot create the window: {err}"), &[]));
 
     let mut builder = WebViewBuilder::new_with_web_context(&mut web_context)
         .with_url(&url)
@@ -471,15 +469,7 @@ fn main() {
         builder.build_gtk(vbox)
     };
 
-    let _webview = webview.unwrap_or_else(|err| {
-        exit_with_error(
-            &format!("cannot build the webview: {err}"),
-            &[
-                "on Arch, install WebKitGTK 4.1 with `sudo pacman -S webkit2gtk-4.1`",
-                "on Debian and Ubuntu, `sudo apt-get install libwebkit2gtk-4.1-0`",
-            ],
-        )
-    });
+    let _webview = webview.unwrap_or_else(|err| exit_with_error(&format!("cannot build the webview: {err}"), &[]));
 
     let close_on_blur = args.close_on_blur;
     event_loop.run(move |event, _, control_flow| {
