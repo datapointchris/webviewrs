@@ -1,4 +1,4 @@
-# forge-toolchain: 66
+# forge-toolchain: 67
 fail_fast: true
 default_stages: [pre-commit]
 repos:
@@ -71,6 +71,25 @@ repos:
         args: ['--fix=lf']
       - id: check-case-conflict
       - id: detect-private-key
+
+  # Secrets in each file a commit or push changes, at the release the
+  # declaration pins. gitleaks reads the files pre-commit passes rather than the
+  # index, so the hooks job grades a push from a checkout that never installed
+  # the hooks. Its dir command scans one path, and given several it scans the
+  # whole working tree instead, so each file is scanned on its own. gitleaks
+  # reads .gitleaks.toml only inside a directory it scans, never for a file,
+  # so the hook passes a repo's own by name. It reads .gitleaksignore from the
+  # repo root, where pre-commit runs. --redact keeps the secret out of the
+  # output.
+  - repo: local
+    hooks:
+      - id: gitleaks
+        name: gitleaks
+        entry: bash -c 'config=(); [ -f .gitleaks.toml ] && config=(--config .gitleaks.toml); status=0; for file; do gitleaks dir --no-banner --redact --verbose --log-level warn "${config[@]}" "$file" || status=1; done; exit "$status"' --
+        language: golang
+        additional_dependencies:
+          - github.com/zricethezav/gitleaks/v8@v8.30.1
+        types: [text]
 
   - repo: https://gitlab.com/bmares/check-json5
     rev: v1.0.0
@@ -257,8 +276,11 @@ repos:
         files: '^'
 
 # generated:github-actions - GitHub Actions
+  # Both arguments are spelled the GNU way, which jactionlint 2 requires and
+  # jactionlint 1 also reads. Its correctness profile is set in the lint config
+  # forge writes beside the workflows, because jactionlint 1 refuses --profile.
   - repo: https://github.com/jdx/jactionlint
-    rev: v1.8.2
+    rev: v2.7.1
     hooks:
       - id: jactionlint
-        args: ["-color", "-shellcheck="]
+        args: ["--color", "--shellcheck="]

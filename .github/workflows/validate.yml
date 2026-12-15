@@ -1,4 +1,4 @@
-# forge-toolchain: 66
+# forge-toolchain: 67
 name: CI
 
 on:
@@ -103,7 +103,7 @@ jobs:
         with:
           node-version: "24"
 
-      # A self-hosted runner keeps ~/.cache/pre-commit between jobs, so there
+      # A self-hosted runner keeps pre-commit's cache between jobs, so there
       # the archive is a download of what is already on disk.
       - name: Restore the pre-commit cache
         uses: actions/cache@v6
@@ -290,7 +290,7 @@ jobs:
               case "${changed##*/}" in
                 .pre-commit-config.yaml | .editorconfig | .codespellrc | .markdownlint.yaml | \
                   .shellcheckrc | .golangci.yml | .sqlfluff | .tflint.hcl | .prettierrc.yaml | \
-                  .prettierignore | rustfmt.toml | .rustfmt.toml | \
+                  .prettierignore | rustfmt.toml | .rustfmt.toml | .gitleaks.toml | .gitleaksignore | \
                   eslint.config.* | tsconfig*.json | stylua.toml | .stylua.toml | \
                   pyproject.toml | uv.lock | go.mod | go.sum | Cargo.toml | Cargo.lock | \
                   rust-toolchain.toml | package.json | package-lock.json | .nvmrc | .terraform.lock.hcl | \
@@ -425,6 +425,12 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash "$RUNNER_TEMP/run-hook" detect-private-key
 
+      - name: pre-commit run gitleaks
+        if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash "$RUNNER_TEMP/run-hook" gitleaks
+
       - name: pre-commit run check-json5
         if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
         env:
@@ -494,3 +500,176 @@ jobs:
             echo "| --- | --- | ---: |"
             cat "$RUNNER_TEMP/hook-results"
           } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  added-findings:
+    name: "High and critical findings new in this change"
+    runs-on: ubuntu-26.04
+    steps:
+
+      - name: Check out the commit
+        uses: actions/checkout@v7
+
+      # generated:added-findings
+      # Trivy reads every lock, Dockerfile, Terraform module and manifest in the
+      # change's commit and in the commit it starts from. The job fails on a
+      # finding present in the first and missing from the second. A CVE
+      # published against a pin the base already held is in both readings, so
+      # it passes. This job gates only what a change adds. A stack block adds a
+      # scan only for what Trivy does not read, as govulncheck reads which
+      # vulnerable functions a Go program calls.
+      #
+      # No action runs Trivy, because aquasecurity/trivy-action below 0.35.0 was
+      # compromised. Trivy and jq install from their releases, and each is checked
+      # against its declared sha256 before it runs. A self-hosted job's image
+      # ships no jq.
+      - name: Install Trivy and jq
+        run: |
+          trivy_version="0.77.0"
+          trivy_sha256="c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6"
+          jq_version="1.8.2"
+          jq_sha256="b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f"
+
+          trivy_release="trivy_${trivy_version}_Linux-64bit"
+          mkdir -p "$RUNNER_TEMP/trivy"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/trivy/${trivy_release}.tar.gz" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${trivy_version}/${trivy_release}.tar.gz"
+          echo "${trivy_sha256}  $RUNNER_TEMP/trivy/${trivy_release}.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/trivy/${trivy_release}.tar.gz" -C "$RUNNER_TEMP/trivy" trivy
+          rm "$RUNNER_TEMP/trivy/${trivy_release}.tar.gz"
+          echo "$RUNNER_TEMP/trivy" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/trivy/trivy" --version
+
+          mkdir -p "$RUNNER_TEMP/jq"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/jq/jq" \
+            "https://github.com/jqlang/jq/releases/download/jq-${jq_version}/jq-linux-amd64"
+          echo "${jq_sha256}  $RUNNER_TEMP/jq/jq" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/jq/jq"
+          echo "$RUNNER_TEMP/jq" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/jq/jq" --version
+
+      # The base is the pull request's base, or on a push the commit the push
+      # moved the branch from. The checkout is one commit deep, so the base is
+      # fetched as one more commit, as the hooks job fetches it. An event naming
+      # no base compares the head commit with its parent. Where no earlier
+      # commit can be fetched, every finding would count as added, so the step
+      # passes and says so.
+      #
+      # Both commits are read from git rather than the working tree, so neither
+      # reading holds a file left behind by an earlier step.
+      #
+      # Trivy reads the database's registry from TRIVY_DB_REPOSITORY and
+      # TRIVY_INSECURE where the runner's environment sets them. So a runner
+      # names a cache on its own network there, and every other runner reads
+      # Trivy's default repositories. A runner whose environment names
+      # TRIVY_DB_KEPT_DIR keeps one copy a day there, so its later jobs that day
+      # download nothing. Several jobs can
+      # meet there, so a copy is downloaded beside its target and renamed into
+      # place, and a job that loses the race reads the winner's. That day's copy
+      # and the one before it stay, because a job that started yesterday may
+      # still be reading the older one. Every other job downloads the database
+      # into RUNNER_TEMP. TMPDIR is RUNNER_TEMP too, because a self-hosted
+      # runner's /tmp is memory.
+      #
+      # Trivy retries a failed download itself, three times over about four
+      # seconds. When the database still did not download, the change goes
+      # unread. The step then passes with a warning on the run and a line in its
+      # summary, rather than failing every push while a registry is down.
+      #
+      # The misconfiguration checks are the ones built into the pinned Trivy
+      # release, so both readings apply the same rules and nothing else
+      # downloads. Trivy logs its fallback to them as an error on every run, so
+      # its log is printed only when it fails.
+      - name: Fail on a high or critical finding missing from the base
+        env:
+          PULL_REQUEST_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          export TMPDIR="$RUNNER_TEMP"
+
+          base=${PULL_REQUEST_BASE:-$PUSH_BEFORE}
+          if [ -n "$base" ] && git fetch --quiet --depth=1 --no-tags origin "$base" 2>/dev/null; then
+            from=$base
+          elif git fetch --quiet --depth=2 --no-tags origin "$(git rev-parse HEAD)" 2>/dev/null &&
+            git rev-parse --quiet --verify HEAD~1 >/dev/null; then
+            echo "::notice::this event names no base commit, so the findings the head commit adds are checked"
+            from=$(git rev-parse HEAD~1)
+          else
+            echo "::notice::no earlier commit to compare against, so no finding counts as added"
+            exit 0
+          fi
+
+          kept=${TRIVY_DB_KEPT_DIR:-$RUNNER_TEMP/trivy-db}
+          mkdir -p "$kept"
+          today=$(date -u +%F)
+          db="$kept/$today"
+          if [ ! -f "$db/db/metadata.json" ]; then
+            staged=$(mktemp -d "$kept/.$today.XXXXXX")
+            if ! trivy fs --download-db-only --no-progress --disable-telemetry --cache-dir "$staged" \
+              >"$RUNNER_TEMP/trivy-db.log" 2>&1; then
+              rm -rf "$staged"
+              cat "$RUNNER_TEMP/trivy-db.log"
+              echo "::warning::Trivy's database did not download, so this change's findings went unread"
+              {
+                echo "### High and critical findings new in this change"
+                echo
+                echo "Not read: Trivy's database did not download, so $(git rev-parse --short=12 HEAD) went unscanned against ${from:0:12}."
+              } >>"$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            mv -T "$staged" "$db" 2>/dev/null || rm -rf "$staged"
+            echo "Downloaded Trivy's database into $db."
+          else
+            echo "Reading the database kept at $db."
+          fi
+          find "$kept" -mindepth 1 -maxdepth 1 -name '????-??-??' | sort | head -n -2 | xargs -r rm -rf
+
+          for side in base head; do
+            commit=$from
+            [ "$side" = head ] && commit=$(git rev-parse HEAD)
+            mkdir -p "$RUNNER_TEMP/$side"
+            git archive "$commit" | tar -x -C "$RUNNER_TEMP/$side"
+            if ! trivy fs --cache-dir "$db" --skip-db-update --skip-check-update --no-progress --disable-telemetry \
+              --scanners vuln,misconfig --severity HIGH,CRITICAL \
+              --format json --output "$RUNNER_TEMP/$side.json" "$RUNNER_TEMP/$side" 2>"$RUNNER_TEMP/$side.log"; then
+              cat "$RUNNER_TEMP/$side.log"
+              echo "::error::Trivy could not read the $side commit, ${commit:0:12}"
+              exit 1
+            fi
+            # One line per finding: where, what, which package or resource, then
+            # a line for a person to read. The first three are its key. A
+            # misconfiguration's resource is its Terraform address, so a second
+            # flawed bucket in one file is a finding of its own.
+            jq -r '.Results[]? | .Target as $target |
+              ((.Vulnerabilities // [])[] | [$target, .VulnerabilityID, .PkgName,
+                "\(.Severity) in \(.PkgName) \(.InstalledVersion), fixed in \(.FixedVersion // "no release"): \(.Title // "")"]),
+              ((.Misconfigurations // [])[] | .CauseMetadata.Resource as $resource |
+                [$target, .ID, $resource // "-",
+                  "\(.Severity)\(if $resource then " in " + $resource else "" end): \(.Title // "")"])
+              | @tsv' "$RUNNER_TEMP/$side.json" >"$RUNNER_TEMP/$side.tsv"
+          done
+
+          # Where the head holds a key more often than the base, each extra one
+          # counts as added, as a second installed copy of a flagged package does.
+          awk -F'\t' 'NR == FNR { held[$1 FS $2 FS $3]++; next }
+            { key = $1 FS $2 FS $3; if (held[key] > 0) held[key]--; else print }' \
+            "$RUNNER_TEMP/base.tsv" "$RUNNER_TEMP/head.tsv" >"$RUNNER_TEMP/added.tsv"
+          held=$(wc -l <"$RUNNER_TEMP/head.tsv")
+          added=$(wc -l <"$RUNNER_TEMP/added.tsv")
+          if [ "$added" -eq 0 ]; then
+            echo "The head commit adds no high or critical finding to ${from:0:12}; it holds $held, each in the base too."
+            exit 0
+          fi
+
+          awk -F'\t' '{ printf "::error file=%s::%s %s\n", $1, $2, $4 }' "$RUNNER_TEMP/added.tsv"
+          {
+            echo "### High and critical findings new in this change"
+            echo
+            echo "Against ${from:0:12}. A finding the base already holds is not reported here."
+            echo "A finding in a moved or renamed file counts as added, because its path is part of its key."
+            echo
+            echo "| File | Finding | Detail |"
+            echo "| --- | --- | --- |"
+            awk -F'\t' '{ printf "| `%s` | %s | %s |\n", $1, $2, $4 }' "$RUNNER_TEMP/added.tsv"
+          } >>"$GITHUB_STEP_SUMMARY"
+          echo "The head commit adds $added high or critical findings to ${from:0:12}."
+          exit 1
