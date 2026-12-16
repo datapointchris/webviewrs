@@ -344,6 +344,92 @@ fn start_instance_listener(listener: UnixListener, proxy: EventLoopProxy<UserEve
     });
 }
 
+/// How often a window asks its page's renderer to run a trivial script.
+#[cfg(gtk)]
+const RENDERER_PROBE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// How long a renderer may go without answering before it is stopped and the page reloaded. WebKit
+/// marks a renderer unresponsive after 3 seconds. The longer wait leaves room for a page that is
+/// busy on purpose.
+#[cfg(gtk)]
+const RENDERER_HANG_LIMIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// A renderer that ends again this soon after a reload stays down. Reloading it in a loop would spin,
+/// and each crash can write a core dump of several hundred megabytes.
+#[cfg(gtk)]
+const RELOAD_COOLDOWN: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Reload the page when its renderer crashes or stops answering. WebKit runs the page in a web
+/// process of its own. When that process ends, the window keeps its last frame and ignores input
+/// until it is closed. A script sent every `RENDERER_PROBE_INTERVAL` finds a process that is alive
+/// but stuck. One that has not answered for `RENDERER_HANG_LIMIT` is stopped, and the page reloads.
+/// Each event is a line on stderr, so a launcher that keeps stderr keeps a record of it.
+#[cfg(gtk)]
+fn keep_renderer_alive(webview: &wry::WebView) {
+    use std::cell::Cell;
+    use std::rc::Rc;
+    use std::time::Instant;
+    use webkit2gtk::{WebProcessTerminationReason, WebViewExt};
+    use wry::WebViewExtUnix;
+
+    let view = webview.webview();
+    let last_answer = Rc::new(Cell::new(Instant::now()));
+    // A script dialog holds the renderer until the user dismisses it, so no probe answers meanwhile.
+    // The next answer clears the flag, because one arrives only once the dialog is gone.
+    let dialog_open = Rc::new(Cell::new(false));
+    let last_reload: Cell<Option<Instant>> = Cell::new(None);
+
+    view.connect_script_dialog({
+        let dialog_open = dialog_open.clone();
+        move |_, _| {
+            dialog_open.set(true);
+            false
+        }
+    });
+
+    view.connect_web_process_terminated({
+        let last_answer = last_answer.clone();
+        move |view, reason| {
+            let how = match reason {
+                WebProcessTerminationReason::Crashed => "crashed",
+                WebProcessTerminationReason::ExceededMemoryLimit => "passed WebKit's memory limit",
+                WebProcessTerminationReason::TerminatedByApi => "was stopped",
+                _ => "ended",
+            };
+            if last_reload.get().is_some_and(|at| at.elapsed() < RELOAD_COOLDOWN) {
+                print_error(
+                    &format!("the page's renderer {how} again within a minute of a reload, so it stays down"),
+                    &["close the window and launch it again"],
+                );
+                return;
+            }
+            eprintln!("webviewrs: the page's renderer {how}; reloading the page");
+            last_reload.set(Some(Instant::now()));
+            last_answer.set(Instant::now());
+            view.reload();
+        }
+    });
+
+    gtk::glib::timeout_add_local(RENDERER_PROBE_INTERVAL, move || {
+        let silent = last_answer.get().elapsed();
+        if silent >= RENDERER_HANG_LIMIT && !dialog_open.get() {
+            eprintln!(
+                "webviewrs: the page's renderer has not answered for {} seconds; stopping it",
+                silent.as_secs()
+            );
+            last_answer.set(Instant::now());
+            view.terminate_web_process();
+            return gtk::glib::ControlFlow::Continue;
+        }
+        let (last_answer, dialog_open) = (last_answer.clone(), dialog_open.clone());
+        view.evaluate_javascript("0", None, None, None::<&webkit2gtk::gio::Cancellable>, move |_| {
+            last_answer.set(Instant::now());
+            dialog_open.set(false);
+        });
+        gtk::glib::ControlFlow::Continue
+    });
+}
+
 fn main() {
     let args = Args::parse();
 
@@ -470,6 +556,9 @@ fn main() {
     };
 
     let _webview = webview.unwrap_or_else(|err| exit_with_error(&format!("cannot build the webview: {err}"), &[]));
+
+    #[cfg(gtk)]
+    keep_renderer_alive(&_webview);
 
     let close_on_blur = args.close_on_blur;
     event_loop.run(move |event, _, control_flow| {

@@ -114,6 +114,21 @@ so an app window stays open while you work in another.
 A native `<select>` dropdown takes the window's focus when it opens. In a `--close-on-blur` window,
 opening one closes the window. A page meant for the flag draws its own dropdowns.
 
+## webviewrs reloads a page when its renderer crashes or hangs
+
+WebKit runs each page in a web process of its own. When that process dies, the window keeps its
+last frame and ignores input until it is closed. webviewrs reloads the page into a new process
+instead. It prints the reason on stderr.
+
+Every 10 seconds, webviewrs sends the page a trivial script. When the process has not answered for
+30 seconds, webviewrs stops it. The page then reloads the same way. While the page shows an
+`alert`, `confirm` or `prompt` dialog, webviewrs leaves it alone. The page is then waiting on the
+user rather than stuck.
+
+Reloading loses whatever the page held only in memory, such as a playing video's position. When the
+renderer ends again within a minute of a reload, webviewrs leaves it down and says so on stderr.
+Otherwise webviewrs would reload a page in a loop when the page crashes as it loads.
+
 ## `--dark` asks for dark, and the page decides how
 
 On Linux, `--dark` sets GTK's dark-theme preference before the window opens. It also injects a

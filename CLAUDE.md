@@ -29,6 +29,13 @@ which `main.rs` reads, so a BSD runs the Linux path whole.
   initialization, and the `--dark` settings lookup is one.
 - **The webview goes into tao's default GTK box through `build_gtk`.** wry's `build`, which takes
   the window itself, supports only X11 on Linux. `build_gtk` works under Wayland as well.
+- **The renderer watchdog in `keep_renderer_alive` calls WebKitGTK through the `webkit2gtk` crate.**
+  wry's own `eval` drops its callback while a page is still loading, which would read as a hang.
+  The crate has to stay the version that wry pins. With a second copy in the build, `webview()`
+  returns a type from the other copy. The build then fails.
+- **The watchdog leaves a page alone while it shows a script dialog.** An `alert` holds the
+  renderer, so no probe answers until the user dismisses it. In a test run with the guard removed,
+  the watchdog killed and reloaded a page after its dialog had been open for 30 seconds.
 - **`--dark` sets GTK's dark-theme preference on the GTK platforms only.** On every platform it
   also injects a script setting the page's `color-scheme` to dark.
 - **Only Linux is built.** CI runs on Ubuntu, and the release builds `x86_64-unknown-linux-gnu`

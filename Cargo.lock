@@ -2316,6 +2316,7 @@ dependencies = [
  "strsim",
  "tao",
  "toml",
+ "webkit2gtk",
  "wry",
 ]
 

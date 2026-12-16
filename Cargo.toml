@@ -24,6 +24,8 @@ toml = "0.8"
 # The one list of platforms where wry builds on GTK. build.rs reads this cfg and emits `gtk`.
 [target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))'.dependencies]
 gtk = "0.18"
+# The WebKitGTK view wry builds on, for its renderer's crash signal and its termination call.
+webkit2gtk = { version = "2.0", features = ["v2_40"] }
 
 [package.metadata.binstall]
 pkg-url = "{ repo }/releases/download/v{ version }/{ name }-{ version }-{ target }.tar.gz"
