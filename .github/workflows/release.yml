@@ -21,6 +21,9 @@ jobs:
   # Without this, release publishes whatever is on main, linted or not.
   validate:
     uses: ./.github/workflows/validate.yml
+    permissions:
+      actions: write
+      contents: read
 
   release:
     needs: validate

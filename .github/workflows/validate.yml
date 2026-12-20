@@ -5,7 +5,11 @@ on:
   pull_request:
   workflow_call:
 
+# actions: write lets a failed job cancel the rest of its run. A workflow
+# that calls this one grants it to the calling job, as GrantValidateCallers
+# writes.
 permissions:
+  actions: write
   contents: read
 
 jobs:
@@ -59,6 +63,17 @@ jobs:
           tar -xzf "$RUNNER_TEMP/cargo-audit/${release}.tgz" -C "$RUNNER_TEMP/cargo-audit" --strip-components=1 "${release}/cargo-audit"
           "$RUNNER_TEMP/cargo-audit/cargo-audit" --version
           "$RUNNER_TEMP/cargo-audit/cargo-audit" audit
+
+      # generated:cancel-run-on-failure
+      - name: Cancel the rest of this run, since this job failed
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          curl -fsS -X POST
+          -H "Authorization: Bearer $GH_TOKEN"
+          -H "Accept: application/vnd.github+json"
+          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
   hooks:
     name: "Pre-commit hooks"
@@ -259,17 +274,28 @@ jobs:
       # change to validate.yml alone, one apply after the change to the hook
       # config. Without it, no run would check a whole tree with the new hook.
       #
-      # The checkout is one commit deep, and diffing needs one more. pre-commit
-      # falls back to a two-dot diff where the two commits share no history on
-      # disk, so the base commit alone is enough.
+      # A push's base is the commit the push moved the branch from. A pull
+      # request's run checks out its merge ref, and that commit's first parent
+      # is the base branch as GitHub merged it. The pull request's base.sha can
+      # sit behind that parent. Diffing against it would count the base
+      # branch's later changes as the pull request's.
+      #
+      # The checkout is one commit deep, and diffing needs one more. Its commit
+      # object still names its parents, so the first parent is read from there.
+      # pre-commit falls back to a two-dot diff where the two commits share no
+      # history on disk, so the base commit alone is enough.
       #
       # The scope is chosen once, and written to a file beside the script every
       # hook's step runs, so each hook checks the same files.
       - name: Choose the files the hooks check
         id: hook-scope
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PUSH_BEFORE: ${{ github.event.before }}
         run: |
+          BASE=$PUSH_BEFORE
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            BASE=$(git cat-file -p HEAD | sed -n 's/^parent //p' | head -1)
+          fi
           from=
           if [ -n "$BASE" ] && git fetch --quiet --depth=1 --no-tags origin "$BASE" 2>/dev/null; then
             from=$BASE
@@ -501,6 +527,17 @@ jobs:
             cat "$RUNNER_TEMP/hook-results"
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
+      # generated:cancel-run-on-failure
+      - name: Cancel the rest of this run, since this job failed
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          curl -fsS -X POST
+          -H "Authorization: Bearer $GH_TOKEN"
+          -H "Accept: application/vnd.github+json"
+          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
+
   added-findings:
     name: "High and critical findings new in this change"
     runs-on: ubuntu-26.04
@@ -547,12 +584,18 @@ jobs:
           echo "$RUNNER_TEMP/jq" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/jq/jq" --version
 
-      # The base is the pull request's base, or on a push the commit the push
-      # moved the branch from. The checkout is one commit deep, so the base is
-      # fetched as one more commit, as the hooks job fetches it. An event naming
-      # no base compares the head commit with its parent. Where no earlier
-      # commit can be fetched, every finding would count as added, so the step
-      # passes and says so.
+      # A push's base is the commit the push moved the branch from. A pull
+      # request's run checks out its merge ref, and the base is that commit's
+      # first parent, the base branch as GitHub merged it. The pull request's
+      # base.sha can sit behind that parent. Against it, a finding the base
+      # branch added later would count as the pull request's.
+      #
+      # The checkout is one commit deep, so the base is fetched as one more
+      # commit, as the hooks job fetches it. Its commit object still names its
+      # parents, so the first parent is read from there. An event naming no base
+      # compares the head commit with its parent. Where no earlier commit can be
+      # fetched, every finding would count as added, so the step passes and says
+      # so.
       #
       # Both commits are read from git rather than the working tree, so neither
       # reading holds a file left behind by an earlier step.
@@ -581,12 +624,14 @@ jobs:
       # its log is printed only when it fails.
       - name: Fail on a high or critical finding missing from the base
         env:
-          PULL_REQUEST_BASE: ${{ github.event.pull_request.base.sha }}
           PUSH_BEFORE: ${{ github.event.before }}
         run: |
           export TMPDIR="$RUNNER_TEMP"
 
-          base=${PULL_REQUEST_BASE:-$PUSH_BEFORE}
+          base=$PUSH_BEFORE
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            base=$(git cat-file -p HEAD | sed -n 's/^parent //p' | head -1)
+          fi
           if [ -n "$base" ] && git fetch --quiet --depth=1 --no-tags origin "$base" 2>/dev/null; then
             from=$base
           elif git fetch --quiet --depth=2 --no-tags origin "$(git rev-parse HEAD)" 2>/dev/null &&
@@ -673,3 +718,14 @@ jobs:
           } >>"$GITHUB_STEP_SUMMARY"
           echo "The head commit adds $added high or critical findings to ${from:0:12}."
           exit 1
+
+      # generated:cancel-run-on-failure
+      - name: Cancel the rest of this run, since this job failed
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          curl -fsS -X POST
+          -H "Authorization: Bearer $GH_TOKEN"
+          -H "Accept: application/vnd.github+json"
+          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
