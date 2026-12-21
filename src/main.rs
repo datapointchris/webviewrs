@@ -19,14 +19,14 @@ use gtk::prelude::*;
 #[command(name = "webviewrs", version)]
 #[command(about = "Open a URL in a minimal native webview window")]
 // A URL and a subcommand never mix, so `webviewrs <URL>` opens a window and `webviewrs paths` runs
-// the subcommand. The URL is required only when no subcommand is given. clap's generated `help`
-// subcommand is off, so `paths` is the one subcommand, and any other word is refused by
-// `parse_url` before a profile is created for it. A bare `webviewrs` or `webviewrs paths` prints
+// the subcommand. The URL is required only when no subcommand is given. `paths` and clap's
+// generated `help` are the subcommands, so `webviewrs help paths` prints the help of `paths`. Any
+// other first word is refused by `parse_url` before a profile is created for it, and no URL can be
+// spelled `help`, because a URL carries a scheme. A bare `webviewrs` or `webviewrs paths` prints
 // its help, because a missing argument leaves nothing to run and the help names what to pass.
 #[command(
     args_conflicts_with_subcommands = true,
     subcommand_negates_reqs = true,
-    disable_help_subcommand = true,
     arg_required_else_help = true
 )]
 #[command(after_help = "\
@@ -118,7 +118,7 @@ struct PathsArgs {
 }
 
 /// Accept a URL that opens with a scheme and a colon, as RFC 3986 spells one: a letter, then
-/// letters, digits, `+`, `-` or `.`. A bare word such as `help`, or a file path, would otherwise
+/// letters, digits, `+`, `-` or `.`. A bare word such as `rss`, or a file path, would otherwise
 /// name a profile and create its directory before the webview fails to load it. The hint sits on
 /// a `tip:` line of its own, as clap prints its tips, because clap puts the refused value before
 /// the message and the two would run past an 80-column terminal on one line.
@@ -158,6 +158,33 @@ fn similar_subcommand(value: &str) -> Option<String> {
         .filter(|(score, _)| *score > 0.7)
         .max_by(|a, b| a.0.total_cmp(&b.0))
         .map(|(_, name)| name)
+}
+
+/// The word clap's `help` subcommand was given that names no subcommand, as in `webviewrs help
+/// pths`. A first word that is no subcommand is read as the URL, so only `help` reports one.
+fn unknown_help_topic(err: &clap::Error) -> Option<String> {
+    use clap::error::{ContextKind, ContextValue, ErrorKind};
+    if err.kind() != ErrorKind::InvalidSubcommand {
+        return None;
+    }
+    match err.get(ContextKind::InvalidSubcommand) {
+        Some(ContextValue::String(word)) => Some(word.clone()),
+        _ => None,
+    }
+}
+
+/// Exit on a parse error as clap does, except for `help` given a word that names no subcommand.
+/// clap reports that word with only its usage line, so this names the nearest subcommand and lists
+/// them all, each read from the assembled command tree. The exit code is 2, clap's usage-error code.
+fn exit_on_parse_error(err: clap::Error) -> ! {
+    use clap::CommandFactory;
+    let Some(word) = unknown_help_topic(&err) else { err.exit() };
+    let names: Vec<String> = Args::command().get_subcommands().map(|cmd| cmd.get_name().to_owned()).collect();
+    let listing = format!("the subcommands are {}; webviewrs --help says what each does", names.join(", "));
+    let similar = similar_subcommand(&word).map(|name| format!("a similar subcommand exists: 'webviewrs help {name}'"));
+    let tips: Vec<&str> = similar.iter().map(String::as_str).chain([listing.as_str()]).collect();
+    print_error(&format!("help has no subcommand {word:?}"), &tips);
+    std::process::exit(2);
 }
 
 /// The app name a profile is kept under: `-n`, else `-t`, else the URL. The second value names
@@ -431,7 +458,7 @@ fn keep_renderer_alive(webview: &wry::WebView) {
 }
 
 fn main() {
-    let args = Args::parse();
+    let args = Args::try_parse().unwrap_or_else(|err| exit_on_parse_error(err));
 
     if let Some(Command::Paths(paths)) = &args.command {
         print_paths(paths);
@@ -629,7 +656,14 @@ mod tests {
             let err = Args::try_parse_from(bare).err().expect("a bare command parsed");
             assert_eq!(err.kind(), clap::error::ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand);
         }
-        assert!(Args::try_parse_from(["webviewrs", "help"]).is_err());
+        // `help` is clap's help subcommand, never a URL, and a word after it that names no
+        // subcommand is the one its refusal names.
+        for help in [&["webviewrs", "help"][..], &["webviewrs", "help", "paths"]] {
+            let err = Args::try_parse_from(help).err().expect("help parsed as a launch");
+            assert_eq!(err.kind(), clap::error::ErrorKind::DisplayHelp);
+        }
+        let err = Args::try_parse_from(["webviewrs", "help", "pths"]).err().expect("help pths parsed");
+        assert_eq!(unknown_help_topic(&err).as_deref(), Some("pths"));
         assert!(Args::try_parse_from(["webviewrs", "./page.html"]).is_err());
 
         // A mistyped subcommand reaches the URL parser, which names the subcommand it was near.
