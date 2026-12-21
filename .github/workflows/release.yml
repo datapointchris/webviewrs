@@ -84,10 +84,6 @@ jobs:
             libayatana-appindicator3-dev \
             librsvg2-dev
 
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-        with:
-          key: ${{ env.TARGET }}
-
       - name: build
         run: cargo build --release --locked --target ${{ env.TARGET }}
 
@@ -124,10 +120,6 @@ jobs:
             libgtk-3-dev \
             libayatana-appindicator3-dev \
             librsvg2-dev
-
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-        with:
-          key: publish
 
       - name: publish to crates.io
         env:
