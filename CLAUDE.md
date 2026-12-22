@@ -102,7 +102,9 @@ webview's own page loads are WebKit's.
 ## A change is checked by running it
 
 `task --list` shows the developer commands: `setup`, `build`, `test`, `lint`, `format` and
-`install`. `task lint` runs the same `cargo fmt --check` and clippy flags the commit hook runs.
+`install`. `task lint` runs clippy with the commit hook's flags. Its `cargo fmt --check` writes no
+file, while the commit hook runs `cargo fmt` and rewrites the sources. When the hook rewrites a
+file, the commit fails, and that file needs staging again.
 
 `cargo test` runs the unit tests at the foot of `src/main.rs`. They pin the profile name: its
 sanitizing, its cut at 255 bytes, and the FNV-1a hash behind long names and sockets. Everything
