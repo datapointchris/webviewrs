@@ -5,7 +5,7 @@ repos:
 
 # generated:conventional-commits - Conventional commits
   - repo: https://github.com/compilerla/conventional-pre-commit
-    rev: v4.3.0
+    rev: 5c3f3c61b143a94e9ab5d767ff4d0dc9d6801aa3  # frozen: v4.3.0
     hooks:
       - id: conventional-pre-commit
         stages: [commit-msg]
@@ -44,7 +44,7 @@ repos:
 
 # generated:file-checks - File format and basic checks
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v6.0.0
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0
     hooks:
       # --unsafe parses instead of safe_load'ing. Every mkdocs-material repo
       # carries `!!python/name:material.extensions.emoji.twemoji`, which
@@ -92,16 +92,21 @@ repos:
         types: [text]
 
   - repo: https://gitlab.com/bmares/check-json5
-    rev: v1.0.0
+    rev: 893a2b5a0a27c3540bd8fcafe2968ccc05237179  # frozen: v1.0.0
     hooks:
       - id: check-json5
 
 # generated:markdown - Markdown
+  # pre-commit builds a node hook's environment with nodeenv's newest Node
+  # wherever the only node on PATH sits under the home directory, as fnm's does.
+  # nodejs.org lists Node prereleases first, so that build installs an alpha or
+  # fails on one. lts takes the newest release marked LTS.
   - repo: https://github.com/igorshubovych/markdownlint-cli
-    rev: v0.47.0
+    rev: 76b3d32d3f4b965e1d6425253c59407420ae2c43  # frozen: v0.47.0
     hooks:
       - id: markdownlint
         args: [--fix]
+        language_version: lts
 
 # generated:shell - Shell
   #
@@ -117,7 +122,7 @@ repos:
   # checks its sha256, so the hook needs no Docker daemon and no system
   # package. Its tag is the shellcheck release it wraps, plus a packaging digit.
   - repo: https://github.com/shellcheck-py/shellcheck-py
-    rev: v0.10.0.1
+    rev: a23f6b85d0fdd5bb9d564e2579e678033debbdff  # frozen: v0.10.0.1
     hooks:
       - id: shellcheck
         exclude_types: [zsh]
@@ -131,7 +136,7 @@ repos:
   # would silently drop switch_case_indent and binary_next_line along with it.
   # Output flags (--write, --diff) are safe. .editorconfig is the style.
   - repo: https://github.com/scop/pre-commit-shfmt
-    rev: v3.13.1-1
+    rev: 05c1426671b9237fb5e1444dd63aa5731bec0dfb  # frozen: v3.13.1-1
     hooks:
       - id: shfmt
         exclude_types: [zsh]
@@ -166,7 +171,7 @@ repos:
 
 # generated:codespell - Spell checking
   - repo: https://github.com/codespell-project/codespell
-    rev: v2.4.1
+    rev: 63c8f8312b7559622c0d82815639671ae42132ac  # frozen: v2.4.1
     hooks:
       # Lock files are generated and mostly integrity hashes, so a base64
       # fragment reads as a typo — a package-lock.json hash can contain a
@@ -280,7 +285,7 @@ repos:
   # jactionlint 1 also reads. Its correctness profile is set in the lint config
   # forge writes beside the workflows, because jactionlint 1 refuses --profile.
   - repo: https://github.com/jdx/jactionlint
-    rev: v2.7.1
+    rev: 78d575f30adb2ba976bff105df28d1c152f2b14e  # frozen: v2.7.1
     hooks:
       - id: jactionlint
         args: ["--color", "--shellcheck="]
