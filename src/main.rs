@@ -554,22 +554,23 @@ fn main() {
             }
         });
 
-    // Ask the page for a dark color scheme if requested
+    // Ask the page for a dark color scheme if requested. The script runs at document start, when the
+    // root element exists and `document.head` is still null, so the meta tag waits for the parsed page.
     if args.dark {
         builder = builder.with_initialization_script(
             r#"
-            // Set color-scheme meta tag
-            let meta = document.querySelector('meta[name="color-scheme"]');
-            if (meta) {
-                meta.content = 'dark';
-            } else {
-                meta = document.createElement('meta');
-                meta.name = 'color-scheme';
-                meta.content = 'dark';
-                document.head.appendChild(meta);
-            }
-            // Mark the root element's color-scheme dark as well
+            // Mark the root element's color-scheme dark
             document.documentElement.style.colorScheme = 'dark';
+            // Set the color-scheme meta tag as well
+            document.addEventListener('DOMContentLoaded', () => {
+                let meta = document.querySelector('meta[name="color-scheme"]');
+                if (!meta) {
+                    meta = document.createElement('meta');
+                    meta.name = 'color-scheme';
+                    document.head.appendChild(meta);
+                }
+                meta.content = 'dark';
+            });
             "#,
         );
     }
