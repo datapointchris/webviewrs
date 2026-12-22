@@ -321,6 +321,9 @@ fn get_socket_path(profiles: &Path, data_dir: &Path) -> PathBuf {
 /// The message a page posts with `window.ipc.postMessage` to close its window.
 const CLOSE_MESSAGE: &str = "close";
 
+/// The message a launch writes to an open instance's socket to raise its window.
+const FOCUS_MESSAGE: &[u8] = b"focus";
+
 /// Custom event for the event loop
 #[derive(Debug, Clone)]
 enum UserEvent {
@@ -331,7 +334,7 @@ enum UserEvent {
 /// Try to connect to an existing instance and request focus
 fn try_focus_existing(socket_path: &Path) -> bool {
     if let Ok(mut stream) = UnixStream::connect(socket_path) {
-        let _ = stream.write_all(b"focus");
+        let _ = stream.write_all(FOCUS_MESSAGE);
         true
     } else {
         false
@@ -363,8 +366,8 @@ fn open_in_system_browser(url: &str) {
 fn start_instance_listener(listener: UnixListener, proxy: EventLoopProxy<UserEvent>) {
     thread::spawn(move || {
         for mut stream in listener.incoming().flatten() {
-            let mut buf = [0u8; 5];
-            if stream.read(&mut buf).is_ok() && &buf == b"focus" {
+            let mut buf = [0u8; FOCUS_MESSAGE.len()];
+            if stream.read(&mut buf).is_ok() && buf == FOCUS_MESSAGE {
                 let _ = proxy.send_event(UserEvent::FocusWindow);
             }
         }
