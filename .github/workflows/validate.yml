@@ -1,4 +1,4 @@
-# forge-toolchain: 67
+# forge-toolchain: 68
 name: CI
 
 on:
@@ -336,7 +336,9 @@ jobs:
 
           # pre-commit builds each `language: python` hook on the interpreter
           # running it. Left to uv, that is whatever Python the runner ships,
-          # so pre-commit runs on the declared floor instead.
+          # so pre-commit runs on the declared floor instead. uv ignores every
+          # package uploaded after the date, so pre-commit's dependencies stay
+          # the ones its version was pinned with.
           #
           # setup-go exports GOTOOLCHAIN=local, and this job sets Go up once per
           # module. Under local, a later setup-go ignores its go.mod's toolchain
@@ -357,7 +359,7 @@ jobs:
           mapfile -t scope < "$RUNNER_TEMP/hook-scope"
           output=$(mktemp -p "$RUNNER_TEMP")
           start=$EPOCHREALTIME
-          uvx --python 3.13 pre-commit run "$hook" "${scope[@]}" --show-diff-on-failure 2>&1 | tee "$output"
+          uvx --python 3.13 --exclude-newer 2026-12-08T00:00:00Z pre-commit@4.7.0 run "$hook" "${scope[@]}" --show-diff-on-failure 2>&1 | tee "$output"
           status=${PIPESTATUS[0]}
           seconds=$(awk -v start="$start" -v end="$EPOCHREALTIME" 'BEGIN { printf "%.1f", end - start }')
           if [ "$status" -ne 0 ]; then
