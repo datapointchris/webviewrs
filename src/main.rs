@@ -434,7 +434,7 @@ fn keep_renderer_alive(webview: &wry::WebView) {
                 );
                 return;
             }
-            eprintln!("webviewrs: the page's renderer {how}; reloading the page");
+            print_error(&format!("the page's renderer {how}; reloading the page"), &[]);
             last_reload.set(Some(Instant::now()));
             last_answer.set(Instant::now());
             view.reload();
@@ -444,9 +444,9 @@ fn keep_renderer_alive(webview: &wry::WebView) {
     gtk::glib::timeout_add_local(RENDERER_PROBE_INTERVAL, move || {
         let silent = last_answer.get().elapsed();
         if silent >= RENDERER_HANG_LIMIT && !dialog_open.get() {
-            eprintln!(
-                "webviewrs: the page's renderer has not answered for {} seconds; stopping it",
-                silent.as_secs()
+            print_error(
+                &format!("the page's renderer has not answered for {} seconds; stopping it", silent.as_secs()),
+                &[],
             );
             last_answer.set(Instant::now());
             view.terminate_web_process();
@@ -494,8 +494,10 @@ fn main() {
     let listener = match bind_instance_socket(&socket_path) {
         Ok(listener) => Some(listener),
         Err(err) => {
-            eprintln!("webviewrs: cannot listen for focus requests on {}: {err}", socket_path.display());
-            eprintln!("This window opens, but the next launch of this name opens a second window.");
+            print_error(
+                &format!("cannot listen for focus requests on {}: {err}", socket_path.display()),
+                &["close this window before relaunching this name, or a second one opens"],
+            );
             None
         }
     };
