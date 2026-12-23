@@ -1,4 +1,4 @@
-# forge-toolchain: 68
+# forge-toolchain: 71
 fail_fast: true
 default_stages: [pre-commit]
 repos:

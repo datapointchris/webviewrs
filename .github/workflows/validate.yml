@@ -1,4 +1,4 @@
-# forge-toolchain: 68
+# forge-toolchain: 71
 name: CI
 
 on:
@@ -314,13 +314,11 @@ jobs:
             scope=(--from-ref "$from" --to-ref HEAD)
             while IFS= read -r changed; do
               case "${changed##*/}" in
-                .pre-commit-config.yaml | .editorconfig | .codespellrc | .markdownlint.yaml | \
-                  .shellcheckrc | .golangci.yml | .sqlfluff | .tflint.hcl | .prettierrc.yaml | \
-                  .prettierignore | rustfmt.toml | .rustfmt.toml | .gitleaks.toml | .gitleaksignore | \
+                .pre-commit-config.yaml | .nvmrc | validate.yml | .markdownlint.yaml | .editorconfig | .shellcheckrc | .golangci.yml | rustfmt.toml | rust-toolchain.toml | .prettierrc.yaml | .prettierignore | .sqlfluff | \
+                  .codespellrc | .tflint.hcl | .rustfmt.toml | .gitleaks.toml | .gitleaksignore | \
                   eslint.config.* | tsconfig*.json | stylua.toml | .stylua.toml | \
                   pyproject.toml | uv.lock | go.mod | go.sum | Cargo.toml | Cargo.lock | \
-                  rust-toolchain.toml | package.json | package-lock.json | .nvmrc | .terraform.lock.hcl | \
-                  validate.yml)
+                  package.json | package-lock.json | .terraform.lock.hcl)
                   echo "::notice::$changed changed, so every file is checked"
                   scope=(--all-files)
                   reason="every file, because $changed changed"
