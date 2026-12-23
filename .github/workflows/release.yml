@@ -61,6 +61,25 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # semantic-release cuts nothing where main has moved past this commit, and
+      # the newer push's run releases it. The publish job says what became of a
+      # version that was cut.
+      #
+      # A program waiting on this commit finds the job by this step's name, and
+      # reads the plain line from its log. A person reads the notice on the
+      # run's page. The name and the prefix stay as they are, because those
+      # readers match them.
+      - name: Say what the release did
+        if: steps.semrel.outputs.new_release_published != 'true'
+        run: |
+          outcome="nothing to release"
+          tip=$(git ls-remote origin "$GITHUB_REF")
+          if [ "${tip%%[[:space:]]*}" != "$GITHUB_SHA" ]; then
+            outcome="left to a newer push"
+          fi
+          echo "release-outcome: ${outcome}"
+          echo "::notice::release-outcome: ${outcome}"
+
   build:
     needs: release
     if: needs.release.outputs.published == 'true'
@@ -125,3 +144,11 @@ jobs:
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
         run: cargo publish
+
+      # The last job of a release, so the binaries are up as well.
+      - name: Say what the release did
+        env:
+          TAG: v${{ needs.release.outputs.version }}
+        run: |
+          echo "release-outcome: published ${TAG}"
+          echo "::notice::release-outcome: published ${TAG}"
