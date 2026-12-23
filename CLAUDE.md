@@ -115,7 +115,7 @@ that needs a display is checked by launching the binary under a throwaway name:
 that is already open, such as an installed copy's, gets focused, and the new build exits before
 drawing anything. A throwaway name also keeps the run out of a real profile's cookies.
 
-## A release is cut from every push to `main`
+## A release is cut from a push to `main` that carries a releasable commit
 
 - **`release.yml` calls `validate.yml` first**, so a commit that fails validation is never
   released.
