@@ -236,8 +236,8 @@ fn profile_dir_name(name: &str) -> String {
     format!("{}{suffix}", &sanitized[..end])
 }
 
-/// The directory name webviewrs keeps its files under, inside the platform's data, cache and
-/// runtime directories. A changed name moves every profile and socket, stranding their logins, so
+/// The directory name webviewrs keeps its files under, inside the platform's data and runtime
+/// directories. A changed name moves every profile and socket, stranding their logins, so
 /// it is a literal rather than the package name.
 const APP_DIR_NAME: &str = "webviewrs";
 
@@ -286,22 +286,21 @@ fn locate_profile(app_name: &str, name_source: &str) -> (PathBuf, PathBuf) {
     (profiles, data_dir)
 }
 
-/// WebKit's HTTP cache, which every profile shares: `webviewrs` under the platform's cache
-/// directory. WebKit creates and fills it, so this only names it.
-fn webkit_cache_dir() -> Option<PathBuf> {
-    dirs::cache_dir().map(|dir| dir.join(APP_DIR_NAME))
+/// A profile's HTTP cache: `WebKitCache` inside the profile directory, because wry gives WebKit that
+/// directory as its base for caches as well as for data. WebKit names, creates and fills it, so this
+/// only repeats where it is, and no launch calls it.
+fn webkit_cache_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("WebKitCache")
 }
 
-/// Print where an app keeps its profile, socket and cache, one labeled path a line. It resolves
-/// them through the functions a launch uses, and creates nothing.
+/// Print where an app keeps its profile, socket and cache, one labeled path a line. It resolves the
+/// profile and the socket through the functions a launch uses, and creates nothing.
 fn print_paths(args: &PathsArgs) {
     let (app_name, name_source) = resolve_app_name(args.name.as_deref(), args.title.as_deref(), args.url.as_deref().unwrap_or_default());
     let (profiles, data_dir) = locate_profile(&app_name, name_source);
     println!("profile  {}", data_dir.display());
     println!("socket   {}", get_socket_path(&profiles, &data_dir).display());
-    if let Some(cache) = webkit_cache_dir() {
-        println!("cache    {}", cache.display());
-    }
+    println!("cache    {}", webkit_cache_dir(&data_dir).display());
 }
 
 /// Create a profile's directory, and the directory holding every profile, if missing.

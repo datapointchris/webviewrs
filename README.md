@@ -68,8 +68,8 @@ A sanitized name longer than 255 bytes, the most one path component holds, is cu
 its start, then a hyphen and a 16-digit hash of the whole sanitized name. Two long URLs that share
 a start still get two profiles.
 
-Two stores are shared by every name. WebKit's HTTP cache is the `cache` line of `webviewrs paths`.
-Its HSTS list is `hsts-storage.sqlite`, in the directory that holds every profile directory.
+Each profile directory also holds two stores that WebKit fills. Its HTTP cache is the `cache` line of
+`webviewrs paths`. Its HSTS list is `hsts-storage.sqlite`. Deleting the directory clears both.
 
 ## A name that is open takes the launch, through its socket
 
