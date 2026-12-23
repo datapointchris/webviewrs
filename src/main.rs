@@ -356,10 +356,11 @@ fn remove_instance_socket(socket_path: &Path) {
     let _ = std::fs::remove_file(socket_path);
 }
 
-/// Hand a URL to the system's default browser. A failure leaves the link doing nothing, which is
-/// what the webview would do without a handler.
+/// Hand a URL to the system's default browser. The launcher can run for as long as the browser does,
+/// so it is waited for on a thread of its own, and the caller's window keeps answering. A failure
+/// leaves the link doing nothing, which is what the webview would do without a handler.
 fn open_in_system_browser(url: &str) {
-    let _ = open::that(url);
+    drop(open::that_in_background(url));
 }
 
 /// Start listening for focus requests from other instances
