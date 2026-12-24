@@ -49,7 +49,7 @@ jobs:
       # rustup reads it on the first cargo call. dtolnay/rust-toolchain does not
       # read that file, so adding it would give two pins that disagree.
       - name: install cargo-edit
-        run: cargo install cargo-edit --locked
+        run: cargo install cargo-edit --locked --version 0.13.14
 
       - name: semantic-release
         id: semrel
