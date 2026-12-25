@@ -1,4 +1,4 @@
-# forge-toolchain: 72
+# forge-toolchain: 73
 name: CI
 
 # A pull request's run tests the pull request merged into its base. Its
