@@ -1,4 +1,4 @@
-# forge-toolchain: 71
+# forge-toolchain: 72
 name: CI
 
 # A pull request's run tests the pull request merged into its base. Its
@@ -18,11 +18,11 @@ concurrency:
   group: validate-${{ github.event_name == 'pull_request' && contains(github.workflow_ref, '/.github/workflows/validate.yml@') && github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' && contains(github.workflow_ref, '/.github/workflows/validate.yml@') && github.event.action == 'synchronize' }}
 
-# actions: write lets a failed job cancel the rest of its run. A workflow
-# that calls this one grants it to the calling job, as GrantValidateCallers
-# writes.
+# The workflow's token reads the repo and writes nothing. A job that needs
+# more declares it: each cancel-run-after job holds actions: write alone, for
+# the one request that cancels the run. A workflow that calls this one grants
+# that scope to the calling job, as GrantValidateCallers writes.
 permissions:
-  actions: write
   contents: read
 
 jobs:
@@ -33,6 +33,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
+      # The find step lists this workflow's earlier runs and their jobs.
       actions: read
       contents: read
     outputs:
@@ -74,8 +75,9 @@ jobs:
       # request's run tests the pull request merged into its base, and its
       # title records that merge. A run whose title records none counts for
       # nothing. A run counts only where every job but this one concluded
-      # success. A draft's run skips every job and still concludes success, so
-      # that run counts for nothing.
+      # success. A job named with CANCEL_JOBS is left out of that count, because
+      # it runs only once another job fails. A draft's run skips every job and
+      # still concludes success, so that run counts for nothing.
       #
       # Where CACHE_KEY_FILES matches a file this push changed, every job runs,
       # so that its run saves the cache that key names on this branch.
@@ -92,6 +94,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           OWN_JOB: "Whether this commit's tree already passed this workflow"
           WORKFLOW_FILE: "validate.yml"
+          CANCEL_JOBS: "Cancel the run when "
           CACHE_KEY_FILES: '(^|/)(\.pre-commit-config\.yaml|go\.sum|package-lock\.json|uv\.lock|pyproject\.toml|[^/]*(requirements|constraints)[^/]*\.(txt|in)|[^/]*\.py\.lock)$'
         run: |
           passed=false
@@ -152,7 +155,7 @@ jobs:
                 continue
               fi
               if ! body=$(api "actions/runs/$run/jobs?per_page=100") ||
-                ! verdict=$(jq -r --arg own "$OWN_JOB" '[.jobs[] | select(.name != $own)] | length > 0 and all(.conclusion == "success")' <<<"$body"); then
+                ! verdict=$(jq -r --arg own "$OWN_JOB" --arg cancel "$CANCEL_JOBS" '[.jobs[] | select(.name != $own and (.name | startswith($cancel) | not))] | length > 0 and all(.conclusion == "success")' <<<"$body"); then
                 unread+=("the jobs of run $run")
                 continue
               fi
@@ -240,9 +243,17 @@ jobs:
           "$RUNNER_TEMP/cargo-audit/cargo-audit" --version
           "$RUNNER_TEMP/cargo-audit/cargo-audit" audit
 
-      # generated:cancel-run-on-failure
-      - name: Cancel the rest of this run, since this job failed
-        if: failure()
+  cancel-run-after-rust:
+    name: "Cancel the run when rust fails"
+    if: ${{ failure() && needs.rust.result == 'failure' }}
+    needs: rust
+    runs-on: ubuntu-26.04
+    timeout-minutes: 2
+    permissions:
+      # The cancel request below is the one call any job makes with it.
+      actions: write
+    steps:
+      - name: Cancel the rest of this run
         env:
           GH_TOKEN: ${{ github.token }}
         run: >-
@@ -554,139 +565,95 @@ jobs:
       # found, so one push reports every failing hook rather than the first.
       # None runs where a step before the scope failed.
       #
-      # GITHUB_TOKEN is for the tflint hook, whose --init installs the plugins a
-      # .tflint.hcl names from GitHub, which rate-limits a runner that does not
-      # authenticate.
+      # GITHUB_TOKEN reaches the tflint hook's step alone. Its --init installs
+      # the plugins a .tflint.hcl names from GitHub, which rate-limits a runner
+      # that does not authenticate. Every other hook's step has no env.
       - name: pre-commit run check-yaml
         if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         run: bash "$RUNNER_TEMP/run-hook" check-yaml
 
       - name: pre-commit run check-toml
         if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         run: bash "$RUNNER_TEMP/run-hook" check-toml
 
       - name: pre-commit run check-json
         if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         run: bash "$RUNNER_TEMP/run-hook" check-json
 
       - name: pre-commit run end-of-file-fixer
         if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         run: bash "$RUNNER_TEMP/run-hook" end-of-file-fixer
 
       - name: pre-commit run trailing-whitespace
         if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         run: bash "$RUNNER_TEMP/run-hook" trailing-whitespace
 
       - name: pre-commit run check-executables-have-shebangs
         if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         run: bash "$RUNNER_TEMP/run-hook" check-executables-have-shebangs
 
       - name: pre-commit run check-shebang-scripts-are-executable
         if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         run: bash "$RUNNER_TEMP/run-hook" check-shebang-scripts-are-executable
 
       - name: pre-commit run check-added-large-files
         if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         run: bash "$RUNNER_TEMP/run-hook" check-added-large-files
 
       - name: pre-commit run check-merge-conflict
         if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         run: bash "$RUNNER_TEMP/run-hook" check-merge-conflict
 
       - name: pre-commit run mixed-line-ending
         if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         run: bash "$RUNNER_TEMP/run-hook" mixed-line-ending
 
       - name: pre-commit run check-case-conflict
         if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         run: bash "$RUNNER_TEMP/run-hook" check-case-conflict
 
       - name: pre-commit run detect-private-key
         if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         run: bash "$RUNNER_TEMP/run-hook" detect-private-key
 
       - name: pre-commit run gitleaks
         if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         run: bash "$RUNNER_TEMP/run-hook" gitleaks
 
       - name: pre-commit run check-json5
         if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         run: bash "$RUNNER_TEMP/run-hook" check-json5
 
       - name: pre-commit run markdownlint
         if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         run: bash "$RUNNER_TEMP/run-hook" markdownlint
 
       - name: pre-commit run shellcheck
         if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         run: bash "$RUNNER_TEMP/run-hook" shellcheck
 
       - name: pre-commit run shfmt
         if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         run: bash "$RUNNER_TEMP/run-hook" shfmt
 
       - name: pre-commit run bats
         if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         run: bash "$RUNNER_TEMP/run-hook" bats
 
       - name: pre-commit run codespell
         if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         run: bash "$RUNNER_TEMP/run-hook" codespell
 
       - name: pre-commit run cargo-fmt
         if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         run: bash "$RUNNER_TEMP/run-hook" cargo-fmt
 
       - name: pre-commit run cargo-clippy
         if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         run: bash "$RUNNER_TEMP/run-hook" cargo-clippy
 
       - name: pre-commit run jactionlint
         if: ${{ !cancelled() && steps.hook-scope.outcome == 'success' }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         run: bash "$RUNNER_TEMP/run-hook" jactionlint
 
       # The table on the run's summary page, one row per hook in the order they
@@ -705,9 +672,17 @@ jobs:
             cat "$RUNNER_TEMP/hook-results"
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
-      # generated:cancel-run-on-failure
-      - name: Cancel the rest of this run, since this job failed
-        if: failure()
+  cancel-run-after-hooks:
+    name: "Cancel the run when hooks fails"
+    if: ${{ failure() && needs.hooks.result == 'failure' }}
+    needs: hooks
+    runs-on: ubuntu-26.04
+    timeout-minutes: 2
+    permissions:
+      # The cancel request below is the one call any job makes with it.
+      actions: write
+    steps:
+      - name: Cancel the rest of this run
         env:
           GH_TOKEN: ${{ github.token }}
         run: >-
@@ -899,9 +874,17 @@ jobs:
           echo "The head commit adds $added high or critical findings to ${from:0:12}."
           exit 1
 
-      # generated:cancel-run-on-failure
-      - name: Cancel the rest of this run, since this job failed
-        if: failure()
+  cancel-run-after-added-findings:
+    name: "Cancel the run when added-findings fails"
+    if: ${{ failure() && needs.added-findings.result == 'failure' }}
+    needs: added-findings
+    runs-on: ubuntu-26.04
+    timeout-minutes: 2
+    permissions:
+      # The cancel request below is the one call any job makes with it.
+      actions: write
+    steps:
+      - name: Cancel the rest of this run
         env:
           GH_TOKEN: ${{ github.token }}
         run: >-
