@@ -1,4 +1,4 @@
-# forge-toolchain: 73
+# forge-toolchain: 76
 profile: correctness
 
 # Labels jactionlint cannot discover. Its list of GitHub's hosted images is the
