@@ -51,13 +51,18 @@ jobs:
       - name: install cargo-edit
         run: cargo install cargo-edit --locked --version 0.13.14
 
+      # The action installs semantic-release and each plugin from npm when it
+      # runs, so each one names its version here, beside the action's SHA.
+      # exec 8 and git 12 require Node 26 and @semantic-release/core, so these
+      # stay on the last majors that take semantic-release 24 on Node 20.
       - name: semantic-release
         id: semrel
         uses: cycjimmy/semantic-release-action@16ca923e6ccbb50770c415a0ccd43709a8c5f7a4 # v4.2.2
         with:
+          semantic_version: 24.2.9
           extra_plugins: |
-            @semantic-release/exec
-            @semantic-release/git
+            @semantic-release/exec@7.1.0
+            @semantic-release/git@11.0.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
