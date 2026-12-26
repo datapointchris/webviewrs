@@ -98,7 +98,10 @@ window.ipc.postMessage('close');   // the page's own close, such as on Esc
 ```
 
 The window then closes as it does when the window manager closes it, and its socket is removed.
-webviewrs ignores any other message. A page's `window.close()` does nothing.
+webviewrs ignores any other message.
+
+A page's `window.close()` closes the window the same way. WebKit honors that call only while the
+window's history holds one page, so a page reached by navigating posts `close` instead.
 
 Only a page served over `http` or `https` can close its window. wry drops a message from a page whose
 address is not an HTTP URI, and every `file://` page is one. A local page closes its window when it

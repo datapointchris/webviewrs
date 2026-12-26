@@ -41,7 +41,8 @@ The next launch starts empty.
 
 A page closes its own window with window.ipc.postMessage('close'). Only a
 page served over http or https can, because a file:// page's message is
-dropped.
+dropped. window.close() closes it too, while the window's history holds
+one page.
 
 Examples:
   webviewrs -n rss -t RSS --dark https://rss.example.com
@@ -591,7 +592,19 @@ fn main() {
     let _webview = webview.unwrap_or_else(|err| exit_with_error(&format!("cannot build the webview: {err}"), &[]));
 
     #[cfg(gtk)]
-    keep_renderer_alive(&_webview);
+    {
+        keep_renderer_alive(&_webview);
+
+        // A page's `window.close()` reaches WebKit's close signal, and wry answers it by destroying
+        // the webview alone. Ending the event loop here closes the window and removes the socket, as
+        // a posted `close` message does, rather than leaving an empty window that holds the name.
+        use webkit2gtk::WebViewExt;
+        use wry::WebViewExtUnix;
+        let page_close_proxy = event_loop.create_proxy();
+        _webview.webview().connect_close(move |_| {
+            let _ = page_close_proxy.send_event(UserEvent::Close);
+        });
+    }
 
     let close_on_blur = args.close_on_blur;
     event_loop.run(move |event, _, control_flow| {

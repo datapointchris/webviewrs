@@ -75,7 +75,9 @@ set. The app never opens a second webview window.
 
 ## A page's `close` message and a lost focus end the event loop
 
-wry's IPC handler turns the page message `close` into `UserEvent::Close`. With `--close-on-blur`,
+wry's IPC handler turns the page message `close` into `UserEvent::Close`. WebKit's `close` signal,
+which a page's `window.close()` raises, does the same on GTK. wry's own handler of that signal
+destroys only the webview, so without ours the window stays open, empty. With `--close-on-blur`,
 tao's `WindowEvent::Focused(false)` does the same. Both exits share the `CloseRequested` path, so
 each removes the socket the instance bound.
 
