@@ -22,6 +22,7 @@ jobs:
   validate:
     uses: ./.github/workflows/validate.yml
     permissions:
+      id-token: write
       actions: write
       contents: read
 
