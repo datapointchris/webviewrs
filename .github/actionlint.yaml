@@ -1,4 +1,4 @@
-# forge-toolchain: 79
+# forge-toolchain: 84
 profile: correctness
 
 # Labels jactionlint cannot discover. Its list of GitHub's hosted images is the
@@ -8,3 +8,4 @@ profile: correctness
 self-hosted-runner:
   labels:
     - ubuntu-26.04
+    - xcode-27

@@ -1,4 +1,4 @@
-# forge-toolchain: 79
+# forge-toolchain: 84
 name: CI
 
 # A pull request's run tests the pull request merged into its base. Its
@@ -23,7 +23,7 @@ jobs:
   # The shared workflow runs forge's CI blocks for the stacks and components
   # named here, at the release the toolchain declaration pins.
   validate:
-    uses: datapointchris/reusable-workflows/.github/workflows/validate-stacks.yml@v1.13.0
+    uses: datapointchris/reusable-workflows/.github/workflows/validate-stacks.yml@v1.18.0
     permissions:
       actions: write
       contents: read
@@ -65,18 +65,38 @@ jobs:
 
       # Reads Cargo.lock against the RustSec advisory database. It fails on a
       # vulnerability and only prints an unmaintained or unsound crate, which
-      # is a warning in cargo-audit's own default. The release is a static musl
-      # binary, so the job needs no cargo install. The tag holds a slash, which
-      # the download URL carries as %2F. The archive is checked against the
-      # sha256 the declaration records before it is unpacked, because a release
-      # asset can be replaced after its version was pinned.
+      # is a warning in cargo-audit's own default. The release is a prebuilt
+      # binary, so the job needs no cargo install: static musl on x86_64, and
+      # glibc on arm64, the only Linux build that release ships there. The tag
+      # holds a slash, which the download URL carries as %2F. The archive is
+      # checked against the sha256 the declaration records before it is
+      # unpacked, because a release asset can be replaced after its version was
+      # pinned. The download reads the runner's release mirror first where
+      # DOWNLOAD_MIRROR names one, and github.com where it names none or the
+      # mirror fails.
       - name: Vulnerabilities
         run: |
           cargo_audit_version="0.22.2"
           cargo_audit_sha256="7fb9497f8594b389e5fce5ef9b92db08432996895b2e0c5a0167a69ed445c428"
-          release="cargo-audit-x86_64-unknown-linux-musl-v${cargo_audit_version}"
+          cargo_audit_sha256_arm64="c6603814ddaa45e51263dafd31c0ac98808f688d26f7395804f9670b0fd599dd"
+
+          download_release_asset() {
+            if [ -n "${DOWNLOAD_MIRROR:-}" ] &&
+              curl -fsSL --retry 3 -o "$1" "$DOWNLOAD_MIRROR/${2#https://}"; then
+              return
+            fi
+            curl -fsSL --retry 3 -o "$1" "$2"
+          }
+
+          case "$RUNNER_ARCH" in
+            X64) target=x86_64-unknown-linux-musl ;;
+            ARM64) target=aarch64-unknown-linux-gnu cargo_audit_sha256=$cargo_audit_sha256_arm64 ;;
+            *) echo "::error::no cargo-audit release is pinned for runner architecture ${RUNNER_ARCH}"; exit 1 ;;
+          esac
+
+          release="cargo-audit-${target}-v${cargo_audit_version}"
           mkdir -p "$RUNNER_TEMP/cargo-audit"
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/cargo-audit/${release}.tgz" \
+          download_release_asset "$RUNNER_TEMP/cargo-audit/${release}.tgz" \
             "https://github.com/rustsec/rustsec/releases/download/cargo-audit%2Fv${cargo_audit_version}/${release}.tgz"
           echo "${cargo_audit_sha256}  $RUNNER_TEMP/cargo-audit/${release}.tgz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/cargo-audit/${release}.tgz" -C "$RUNNER_TEMP/cargo-audit" --strip-components=1 "${release}/cargo-audit"
@@ -106,6 +126,8 @@ jobs:
     name: "Pre-commit hooks"
     if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-26.04
+    env:
+      GOFLAGS: -trimpath
     steps:
 
       - name: Check out the commit
@@ -206,6 +228,11 @@ jobs:
       # before anything it fetched runs. A helper library already on a
       # self-hosted runner's disk is checked too, because it may predate the
       # check.
+      #
+      # Each release download reads the runner's release mirror first where
+      # DOWNLOAD_MIRROR names one, and github.com where it names none or the
+      # mirror fails. The mirror serves release assets alone, so the clones go
+      # to github.com.
       - name: Set up bats
         run: |
           bats_version="1.14.0"
@@ -216,10 +243,13 @@ jobs:
           bats_assert_commit="f1e9280eaae8f86cbe278a687e6ba755bc802c1a"
           jq_version="1.8.2"
           jq_sha256="b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f"
+          jq_sha256_arm64="8b85c817833814ddca00a144c33705546355afccf0cf39b188f3cdb48b852309"
           yq_version="4.54.1"
           yq_sha256="8e34fc298390875de416e6a4afcb8cabeceb25d9aa8506c1a2f9353cf702ea5f"
+          yq_sha256_arm64="189088da0c6429ec5178dfaab1a114805f6cab0b61b165ab236efedf1d57a71b"
           rg_version="15.2.0"
           rg_sha256="33e15bcf1624b25cdd2a55813a47a2f95dbe126268203e76aa6a585d1e7b149c"
+          rg_sha256_arm64="800b1e7206afe799dfb5a6901f23147cfaabe0e52210538100f61e86e1740915"
 
           if ! compgen -G "tests/*.bats" > /dev/null; then
             if [ -n "$(find tests -name '*.bats' -print -quit 2>/dev/null)" ]; then
@@ -259,25 +289,42 @@ jobs:
             mv -T "$lib/.$name.$$" "$lib/$name"
           done
 
+          download_release_asset() {
+            if [ -n "${DOWNLOAD_MIRROR:-}" ] &&
+              curl -fsSL --retry 3 -o "$1" "$DOWNLOAD_MIRROR/${2#https://}"; then
+              return
+            fi
+            curl -fsSL --retry 3 -o "$1" "$2"
+          }
+
+          case "$RUNNER_ARCH" in
+            X64) arch=amd64 rg_arch=x86_64 ;;
+            ARM64)
+              arch=arm64 rg_arch=aarch64
+              jq_sha256=$jq_sha256_arm64 yq_sha256=$yq_sha256_arm64 rg_sha256=$rg_sha256_arm64
+              ;;
+            *) echo "::error::no jq, yq or rg release is pinned for runner architecture ${RUNNER_ARCH}"; exit 1 ;;
+          esac
+
           mkdir -p "$RUNNER_TEMP/jq"
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/jq/jq" \
-            "https://github.com/jqlang/jq/releases/download/jq-${jq_version}/jq-linux-amd64"
+          download_release_asset "$RUNNER_TEMP/jq/jq" \
+            "https://github.com/jqlang/jq/releases/download/jq-${jq_version}/jq-linux-${arch}"
           echo "${jq_sha256}  $RUNNER_TEMP/jq/jq" | sha256sum -c -
           chmod +x "$RUNNER_TEMP/jq/jq"
           echo "$RUNNER_TEMP/jq" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/jq/jq" --version
 
           mkdir -p "$RUNNER_TEMP/yq"
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/yq/yq" \
-            "https://github.com/mikefarah/yq/releases/download/v${yq_version}/yq_linux_amd64"
+          download_release_asset "$RUNNER_TEMP/yq/yq" \
+            "https://github.com/mikefarah/yq/releases/download/v${yq_version}/yq_linux_${arch}"
           echo "${yq_sha256}  $RUNNER_TEMP/yq/yq" | sha256sum -c -
           chmod +x "$RUNNER_TEMP/yq/yq"
           echo "$RUNNER_TEMP/yq" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/yq/yq" --version
 
-          rg_release="ripgrep-${rg_version}-x86_64-unknown-linux-musl"
+          rg_release="ripgrep-${rg_version}-${rg_arch}-unknown-linux-musl"
           mkdir -p "$RUNNER_TEMP/rg"
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/rg/${rg_release}.tar.gz" \
+          download_release_asset "$RUNNER_TEMP/rg/${rg_release}.tar.gz" \
             "https://github.com/BurntSushi/ripgrep/releases/download/${rg_version}/${rg_release}.tar.gz"
           echo "${rg_sha256}  $RUNNER_TEMP/rg/${rg_release}.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/rg/${rg_release}.tar.gz" -C "$RUNNER_TEMP/rg" --strip-components=1 "${rg_release}/rg"
@@ -341,7 +388,7 @@ jobs:
             scope=(--from-ref "$from" --to-ref HEAD)
             while IFS= read -r changed; do
               case "${changed##*/}" in
-                .pre-commit-config.yaml | .nvmrc | validate.yml | .markdownlint.yaml | .editorconfig | .shellcheckrc | .golangci.yml | rustfmt.toml | rust-toolchain.toml | .prettierrc.yaml | .prettierignore | .sqlfluff | \
+                .pre-commit-config.yaml | .nvmrc | validate.yml | .markdownlint.yaml | .editorconfig | .shellcheckrc | .golangci.yml | rustfmt.toml | rust-toolchain.toml | .prettierrc.yaml | .prettierignore | .sqlfluff | .swift-format | \
                   .codespellrc | .tflint.hcl | .rustfmt.toml | .gitleaks.toml | .gitleaksignore | \
                   eslint.config.* | tsconfig*.json | stylua.toml | .stylua.toml | \
                   pyproject.toml | uv.lock | go.mod | go.sum | Cargo.toml | Cargo.lock | \
