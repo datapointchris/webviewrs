@@ -53,17 +53,14 @@ Examples:
       a popup panel that closes when another window takes focus
   webviewrs paths -n rss
       where the name rss keeps its profile, socket and cache")]
+// A launch opens a URL, so its URL is required. `paths` takes any of the three instead.
+#[command(mut_arg("url", |arg| arg.required(true)))]
 struct Args {
     #[command(subcommand)]
     command: Option<Command>,
 
-    /// URL to open, with its scheme, such as https://example.com
-    #[arg(required = true, value_parser = parse_url)]
-    url: Option<String>,
-
-    /// Window title (defaults to URL)
-    #[arg(short, long)]
-    title: Option<String>,
+    #[command(flatten)]
+    app: AppNameArgs,
 
     /// Window width
     #[arg(long, default_value = "1200")]
@@ -72,10 +69,6 @@ struct Args {
     /// Window height
     #[arg(long, default_value = "800")]
     height: u32,
-
-    /// App name for persistent storage (defaults to sanitized title/URL)
-    #[arg(short, long)]
-    name: Option<String>,
 
     /// Ask for a dark theme; a page keeps any colors it sets itself
     #[arg(short, long)]
@@ -103,19 +96,34 @@ Examples:
 }
 
 #[derive(clap::Args)]
-#[command(group = clap::ArgGroup::new("app").required(true).multiple(true))]
+#[command(group = clap::ArgGroup::new("app").args(["url", "title", "name"]).required(true).multiple(true))]
 struct PathsArgs {
-    /// URL the app is launched with
-    #[arg(group = "app")]
+    #[command(flatten)]
+    app: AppNameArgs,
+}
+
+/// The arguments that name an app's profile. A launch and `paths` both take them, so both accept
+/// the same values and resolve the same name.
+#[derive(clap::Args)]
+struct AppNameArgs {
+    /// URL to open, with its scheme, such as https://example.com
+    #[arg(value_parser = parse_url)]
     url: Option<String>,
 
-    /// Window title the app is launched with
-    #[arg(short, long, group = "app")]
+    /// Window title, which names the app when -n is absent (defaults to the URL)
+    #[arg(short, long)]
     title: Option<String>,
 
-    /// App name the app is launched with
-    #[arg(short, long, group = "app")]
+    /// App name for persistent storage (defaults to the title, else the URL)
+    #[arg(short, long)]
     name: Option<String>,
+}
+
+impl AppNameArgs {
+    /// The app name these arguments resolve to, and which argument it came from.
+    fn app_name(&self) -> (String, &'static str) {
+        resolve_app_name(self.name.as_deref(), self.title.as_deref(), self.url.as_deref().unwrap_or_default())
+    }
 }
 
 /// Accept a URL that opens with a scheme and a colon, as RFC 3986 spells one: a letter, then
@@ -297,7 +305,7 @@ fn webkit_cache_dir(data_dir: &Path) -> PathBuf {
 /// Print where an app keeps its profile, socket and cache, one labeled path a line. It resolves the
 /// profile and the socket through the functions a launch uses, and creates nothing.
 fn print_paths(args: &PathsArgs) {
-    let (app_name, name_source) = resolve_app_name(args.name.as_deref(), args.title.as_deref(), args.url.as_deref().unwrap_or_default());
+    let (app_name, name_source) = args.app.app_name();
     let (profiles, data_dir) = locate_profile(&app_name, name_source);
     println!("profile  {}", data_dir.display());
     println!("socket   {}", get_socket_path(&profiles, &data_dir).display());
@@ -468,10 +476,9 @@ fn main() {
         print_paths(paths);
         return;
     }
-    let url = args.url.expect("clap requires the URL when no subcommand is given");
-
-    let (app_name, name_source) = resolve_app_name(args.name.as_deref(), args.title.as_deref(), &url);
-    let title = args.title.unwrap_or_else(|| url.clone());
+    let (app_name, name_source) = args.app.app_name();
+    let url = args.app.url.expect("clap requires the URL when no subcommand is given");
+    let title = args.app.title.unwrap_or_else(|| url.clone());
     let (profiles, data_dir) = locate_profile(&app_name, name_source);
 
     if let Err(err) = create_profile_dir(&data_dir) {
@@ -663,13 +670,13 @@ mod tests {
     fn a_url_opens_a_window_and_paths_runs_the_subcommand() {
         let open = Args::try_parse_from(["webviewrs", "https://example.com"]).unwrap();
         assert!(open.command.is_none());
-        assert_eq!(open.url.as_deref(), Some("https://example.com"));
+        assert_eq!(open.app.url.as_deref(), Some("https://example.com"));
 
         let paths = Args::try_parse_from(["webviewrs", "paths", "-n", "rss"]).unwrap();
         let Some(Command::Paths(paths)) = paths.command else {
             panic!("paths parsed as a URL")
         };
-        assert_eq!(paths.name.as_deref(), Some("rss"));
+        assert_eq!(paths.app.name.as_deref(), Some("rss"));
 
         for bare in [&["webviewrs"][..], &["webviewrs", "paths"]] {
             let err = Args::try_parse_from(bare).err().expect("a bare command parsed");
