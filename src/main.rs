@@ -371,12 +371,17 @@ fn open_in_system_browser(url: &str) {
     drop(open::that_in_background(url));
 }
 
+/// Whether a connection to the instance socket carries the focus message.
+fn is_focus_request(stream: &mut impl Read) -> bool {
+    let mut buf = [0u8; FOCUS_MESSAGE.len()];
+    stream.read(&mut buf).is_ok() && buf == FOCUS_MESSAGE
+}
+
 /// Start listening for focus requests from other instances
 fn start_instance_listener(listener: UnixListener, proxy: EventLoopProxy<UserEvent>) {
     thread::spawn(move || {
         for mut stream in listener.incoming().flatten() {
-            let mut buf = [0u8; FOCUS_MESSAGE.len()];
-            if stream.read(&mut buf).is_ok() && buf == FOCUS_MESSAGE {
+            if is_focus_request(&mut stream) {
                 let _ = proxy.send_event(UserEvent::FocusWindow);
             }
         }
@@ -708,6 +713,31 @@ mod tests {
             resolve_app_name(None, None, "https://a.example"),
             ("https://a.example".to_owned(), "the URL")
         );
+    }
+
+    // The handshake runs on a real Unix socket in a private directory, through the functions a
+    // launch and the listener thread call, so it needs no display.
+    #[test]
+    fn a_second_launch_focuses_the_instance_bound_on_a_real_socket() {
+        let dir = std::env::temp_dir().join(format!("webviewrs-socket-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let socket_path = dir.join("instance.sock");
+
+        // A socket file whose listener is gone, as a crashed instance leaves it.
+        drop(UnixListener::bind(&socket_path).unwrap());
+        assert!(socket_path.exists());
+        assert!(!try_focus_existing(&socket_path));
+
+        let listener = bind_instance_socket(&socket_path).unwrap();
+        assert!(try_focus_existing(&socket_path));
+        let (mut stream, _) = listener.accept().unwrap();
+        assert!(is_focus_request(&mut stream));
+
+        remove_instance_socket(&socket_path);
+        assert!(!socket_path.exists());
+        assert!(!try_focus_existing(&socket_path));
+
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -97,7 +97,8 @@ caller uses it.
 - **The single-instance socket** is reached only through its helpers. `try_focus_existing`
   connects and sends `focus`. `bind_instance_socket` creates the socket's directory and binds.
   `remove_instance_socket` deletes the file, both for a stale socket before a bind and on a clean
-  close. `start_instance_listener` reads requests on the bound socket.
+  close. `start_instance_listener` reads requests on the bound socket, each checked by
+  `is_focus_request`.
 - **The system browser** is started only by `open_in_system_browser`, from the new-window handler.
 
 The code makes no network call of its own and runs no subprocess beyond the browser hand-off. The
@@ -111,7 +112,9 @@ file, while the commit hook runs `cargo fmt` and rewrites the sources. When the 
 file, the commit fails, and that file needs staging again.
 
 `cargo test` runs the unit tests at the foot of `src/main.rs`. They pin the profile name: its
-sanitizing, its cut at 255 bytes, and the FNV-1a hash behind long names and sockets. Everything
+sanitizing, its cut at 255 bytes, and the FNV-1a hash behind long names and sockets. One test runs
+the single-instance handshake on a real Unix socket in a temporary directory: a stale socket file,
+the bind that replaces it, a second launch's `focus` message and the socket's removal. Everything
 that needs a display is checked by launching the binary under a throwaway name:
 `cargo run -- -n scratch https://example.com`. A name
 that is already open, such as an installed copy's, gets focused, and the new build exits before

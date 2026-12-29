@@ -145,7 +145,8 @@ cargo build                                   # needs the system packages under 
 cargo run -- -n scratch https://example.com   # a throwaway name, kept apart from real profiles
 ```
 
-`cargo test` covers how an app name becomes a profile directory. The window itself is checked by
+`cargo test` covers how an app name becomes a profile directory. It also runs the single-instance
+handshake on a real Unix socket in a temporary directory. The window itself is checked by
 launching it on a display. A name that is already open, such as an installed copy's, gets focused,
 and the new build exits before drawing anything. A throwaway name also keeps the run out of a real
 profile's cookies.
