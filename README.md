@@ -34,7 +34,7 @@ compile it, because the single-instance socket is a Unix socket.
 ```bash
 webviewrs --help                                       # loads WebKitGTK and GTK; a missing library fails here
 webviewrs -n example -t Example https://example.com &  # a window on example.com, under the name "example"
-webviewrs -n example https://example.com               # that name is open: prints "Focused existing instance"
+webviewrs -n example https://example.com               # that name is open: its window comes forward
 ```
 
 The third command opens nothing. A name that is already open takes the launch, so its window comes
@@ -78,8 +78,8 @@ name is a 16-digit hash of the profile directory's path, so a long name never pu
 107 bytes a Unix socket path can hold. A profile under another data directory has a socket of its
 own.
 
-A live instance takes the `focus` message and raises its window. The new process prints `Focused
-existing instance` on stderr and exits 0 without opening its URL. When the connect fails, any socket file
+A live instance takes the `focus` message and raises its window. The new process exits 0 without
+opening its URL. On stderr it names the app that was open and the URL it did not open. When the connect fails, any socket file
 there is stale, so the new instance deletes it and binds its own. A clean close removes the socket.
 
 A bind that fails prints the socket's path and the error on stderr. That window still opens, and

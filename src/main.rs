@@ -492,7 +492,7 @@ fn main() {
 
     // Check if another instance is running. The line is a status message, so it goes to stderr.
     if try_focus_existing(&socket_path) {
-        eprintln!("Focused existing instance");
+        eprintln!("webviewrs: {app_name:?} is already open, so its window was focused and {url} was not opened");
         return;
     }
 
